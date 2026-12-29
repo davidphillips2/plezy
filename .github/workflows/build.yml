@@ -108,6 +108,8 @@ jobs:
       - name: Configure Android signing
         run: |
           echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 --decode > android/app/upload-keystore.jks
+          # Fail fast on a corrupt keystore secret instead of after the 9-minute build.
+          keytool -list -keystore android/app/upload-keystore.jks -storepass "${{ secrets.ANDROID_STORE_PASSWORD }}" >/dev/null
           cat > android/key.properties << EOF
           storePassword=${{ secrets.ANDROID_STORE_PASSWORD }}
           keyPassword=${{ secrets.ANDROID_KEY_PASSWORD }}
