@@ -88,7 +88,6 @@ extension _VideoPlayerWatchTogetherMethods on VideoPlayerScreenState {
   /// back to the room as the user's press.
   PlayerCommands _watchTogetherCommands(Player currentPlayer) => PlayerCommands(
     play: () async {
-      if (!automotivePlaybackAllowedNow()) throw StateError('playback is restricted while driving');
       if (_playbackHeldForProfileSelection) throw StateError('playback is held for profile selection');
       await _playWithPlaybackIntent(currentPlayer);
     },
@@ -155,10 +154,8 @@ extension _VideoPlayerWatchTogetherMethods on VideoPlayerScreenState {
     if (watchTogether == null) return Future<void>.value();
     watchTogether.unregisterPlayer(this);
     if (adapter != null) _wtReleased = watchTogether.playerClosed(adapter, continuing: continuing);
-    // A car's restriction, the background and the profile picker belonged to
-    // this player (their release never comes once it closed); the next one
-    // starts fresh.
-    watchTogether.setVehicleRestricted(false);
+    // The background and the profile picker belonged to this player (their
+    // release never comes once it closed); the next one starts fresh.
     watchTogether.setBackgrounded(false);
     watchTogether.setAwaitingProfileSelection(false);
     return _wtReleased ?? Future<void>.value();
@@ -294,15 +291,4 @@ extension _VideoPlayerWatchTogetherMethods on VideoPlayerScreenState {
     _onVideoCompleted(true);
   }
 
-  /// Pauses for something the environment forced on this user alone (a car
-  /// that forbids video). While the room drives this player, the room stops
-  /// waiting for this user instead of pausing for everyone, and catches the
-  /// player up once [VideoPlayerScreenState._handleCarRestrictionsChanged]
-  /// or the app's return lifts it. Returns whether the room owns the resume.
-  Future<bool> _pauseWithoutDisturbingTheRoom(Player currentPlayer) async {
-    final room = _followedRoom();
-    room?.setVehicleRestricted(true);
-    await _pauseWithPlaybackIntent(currentPlayer);
-    return room != null;
-  }
 }

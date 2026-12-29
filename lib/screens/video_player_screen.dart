@@ -47,8 +47,6 @@ import '../providers/offline_mode_provider.dart';
 import '../providers/playback_state_provider.dart';
 import '../providers/companion_remote_provider.dart';
 import '../services/fullscreen_state_manager.dart';
-import '../services/car_ux_restrictions_service.dart';
-import '../services/driver_distraction.dart';
 import '../services/discord_rpc_service.dart';
 import '../services/trackers/tracker_coordinator.dart';
 import '../services/episode_navigation_service.dart';
@@ -684,9 +682,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     final state = current?.state;
     final ready = _firstFrame.rendered;
     final failed = _hasFatalPlaybackError || _playerInitializationError != null;
-    final blocker = !automotivePlaybackAllowedNow()
-        ? 'automotiveRestricted'
-        : (_showStillWatchingPrompt || _episode.showPlayNextDialog)
+    final blocker = (_showStillWatchingPrompt || _episode.showPlayNextDialog)
         ? 'confirmationRequired'
         : widget.launchObserver?.blocker;
     // An EOF the screen is already acting on — resolving the adjacent
@@ -1222,11 +1218,6 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _playWithPlaybackIntent(Player currentPlayer) {
     if (_shuttingDown) return Future<void>.value();
-    if (!automotivePlaybackAllowedNow()) {
-      _playbackIntentShouldPlay = false;
-      appLogger.d('Playback blocked while Android Automotive app is not resumed');
-      return Future<void>.value();
-    }
     if (_playbackHeldForProfileSelection) {
       _playbackIntentShouldPlay = false;
       appLogger.d('Playback held while the profile picker covers the player');
@@ -1252,10 +1243,6 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
 
   Future<void> _playOrPauseWithPlaybackIntent(Player currentPlayer) {
     if (_shuttingDown) return Future<void>.value();
-    if (!automotivePlaybackAllowedNow()) {
-      appLogger.d('Play/pause requested while Android Automotive app is not resumed; keeping playback paused');
-      return _pauseWithPlaybackIntent(currentPlayer);
-    }
     if (_playbackHeldForProfileSelection) {
       appLogger.d('Play/pause requested while the profile picker covers the player; keeping playback paused');
       return _pauseWithPlaybackIntent(currentPlayer);
@@ -1534,15 +1521,6 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     }
 
     WidgetsBinding.instance.addObserver(this);
-    if (PlatformDetector.isAutomotive()) {
-      // Driving normally reaches this screen as a lifecycle event, because the
-      // system puts its blocking activity over a non-distraction-optimized app.
-      // Not always: restrictions are per display, so a session the driver is not
-      // looking at can be restricted while this activity stays resumed. `DD-3`
-      // gives video no exemption, so take the vehicle's word directly too.
-      CarUxRestrictionsService.instance.ensureStarted();
-      CarUxRestrictionsService.instance.listenable.addListener(_handleCarRestrictionsChanged);
-    }
 
     _companionRemote.bind();
     _setupAppleTvRemotePlaybackActions();
@@ -1551,59 +1529,7 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
       if (mounted) _showStillWatchingDialog();
     });
 
-    if (PlatformDetector.isAutomotive()) {
-      unawaited(_startPlayerInitializationOnceVehicleAnswers());
-    } else {
-      unawaited(_startPlayerInitialization(replaceCurrent: false));
-    }
-  }
-
-  /// A car must not start video before the vehicle has spoken: `DD-3` gives video
-  /// no exemption while driving, so a cold start would otherwise play until the
-  /// verdict lands. The wait is bounded by the service, so a car that cannot
-  /// answer only delays this by that budget and then falls back to lifecycle
-  /// gating — which, for a screen the user just opened, permits playback.
-  Future<void> _startPlayerInitializationOnceVehicleAnswers() async {
-    await CarUxRestrictionsService.instance.ensureResolved();
-    if (!mounted) return;
-    await _startPlayerInitialization(replaceCurrent: false);
-  }
-
-  /// The vehicle started requiring distraction optimization (`DD-3`).
-  ///
-  /// Pauses only. The backgrounding path is deliberately not reused: it hides the
-  /// render surface, suspends the live timeline and marks Watch Together
-  /// backgrounded, all of which `_handleAppResumed` undoes — and no resume event
-  /// is coming, because the activity never left the foreground. The playback gate
-  /// keeps this paused until the vehicle releases it.
-  void _handleCarRestrictionsChanged() {
-    if (!mounted) return;
-    if (automotivePlaybackAllowedNow()) {
-      // The room catches the player up, if it stopped waiting for this user.
-      _watchTogetherProvider?.setVehicleRestricted(false);
-      return;
-    }
-    _enqueueLifecycleTransition('restricted_automotive', _pauseForVehicleRestriction);
-  }
-
-  Future<void> _pauseForVehicleRestriction() async {
-    final currentPlayer = player;
-    // Deliberately not gated on `state.isActive`: that is `playing && !completed`, which is false
-    // for the whole of a rebuffer while the native side still intends to play. Skipping here would
-    // leave the play intent standing, and playback would start the moment the buffer fills.
-    if (currentPlayer == null || !_isPlayerInitialized) return;
-    try {
-      await _pauseWithoutDisturbingTheRoom(currentPlayer);
-    } catch (e, stackTrace) {
-      appLogger.w('Failed to pause video for vehicle restrictions', error: e, stackTrace: stackTrace);
-      // Fail closed: `DD-3` is not satisfied by having tried, and the restriction has already
-      // fired, so nothing else is coming to stop this session.
-      try {
-        await currentPlayer.stop();
-      } catch (e, stackTrace) {
-        appLogger.w('Failed to stop restricted video', error: e, stackTrace: stackTrace);
-      }
-    }
+    unawaited(_startPlayerInitialization(replaceCurrent: false));
   }
 
   @override
@@ -1626,9 +1552,6 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     switch (state) {
       case AppLifecycleState.inactive:
         _recordLifecycleState('inactive');
-        if (PlatformDetector.isAutomotive()) {
-          _enqueueLifecycleTransition('inactive_automotive', _handleAppHidden);
-        }
         break;
       case AppLifecycleState.hidden:
         _recordLifecycleState('hidden');
@@ -2474,7 +2397,6 @@ class VideoPlayerScreenState extends State<VideoPlayerScreen>
     _playerInitializationGeneration++;
     _frameRate.dispose();
     WidgetsBinding.instance.removeObserver(this);
-    CarUxRestrictionsService.instance.listenable.removeListener(_handleCarRestrictionsChanged);
 
     _transitionGate.completeIdleWaiters();
 

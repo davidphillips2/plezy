@@ -580,10 +580,6 @@ class WatchTogetherProvider extends ChangeNotifier {
   /// for this user meanwhile, and catches the player up on return.
   void setBackgrounded(bool backgrounded) => _setAway(_Away.background, backgrounded);
 
-  /// The car forbids video while driving (or allows it again), as
-  /// [setBackgrounded].
-  void setVehicleRestricted(bool restricted) => _setAway(_Away.vehicle, restricted);
-
   /// The resume profile picker covers the player (or a profile was chosen),
   /// as [setBackgrounded].
   void setAwaitingProfileSelection(bool awaiting) => _setAway(_Away.profileSelection, awaiting);
@@ -828,4 +824,4 @@ String _sanitizedName(String name) {
   return kept.isEmpty ? 'Plezy' : kept;
 }
 
-enum _Away { background, vehicle, profileSelection }
+enum _Away { background, profileSelection }

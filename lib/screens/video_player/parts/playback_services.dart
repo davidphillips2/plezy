@@ -692,12 +692,10 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
   /// The screen's authorization + command policy for OS media-session events.
   MediaControlRouter _buildMediaControlRouter() {
     return MediaControlRouter(
-      // Authority stays Watch Together's. The automotive gate lives in the
-      // playback-intent wrappers below, so `onPause` can never be denied: a
+      // Authority stays Watch Together's, so `onPause` can never be denied: a
       // gated `canControlPlayback` would make the router swallow `PauseEvent`.
       canControlPlayback: _canControlPlayback,
-      canNavigateMediaItems: () =>
-          _canNavigateMediaItems() && automotivePlaybackAllowedNow() && !_playbackHeldForProfileSelection,
+      canNavigateMediaItems: () => _canNavigateMediaItems() && !_playbackHeldForProfileSelection,
       onPlay: () {
         final currentPlayer = player;
         if (currentPlayer == null) return;
@@ -764,24 +762,6 @@ extension _VideoPlayerPlaybackServiceMethods on VideoPlayerScreenState {
   void _onPlayingStateChanged(bool isPlaying) {
     if (!isPlaying) {
       _lastPlaybackPauseAt = DateTime.now();
-    }
-
-    if (isPlaying && !automotivePlaybackAllowedNow()) {
-      // Native audio-focus regain resumes the platform player directly
-      // (ExoPlayer's AudioFocusManager, mpv's resumeAfterAudioFocusGain), so it
-      // never passes through the Dart playback-intent wrappers. Last line of
-      // defence for `DD-2`: audio must not resume while the vehicle restricts
-      // the app. Also catches any async open that raced the lifecycle pause.
-      appLogger.w('Playback started while Android Automotive UX restrictions are active; pausing');
-      Sentry.addBreadcrumb(
-        Breadcrumb(message: 'Blocked automotive restricted playback start', category: 'player.driver_distraction'),
-      );
-      final currentPlayer = player;
-      if (currentPlayer != null) {
-        _dispatchPlaybackIntent(_pauseWithPlaybackIntent(currentPlayer), source: 'Automotive restriction');
-      }
-      unawaited(_wakelockController.setEnabled(false));
-      return;
     }
 
     if (isPlaying && _mediaControls.suspendedForTvBackground) {

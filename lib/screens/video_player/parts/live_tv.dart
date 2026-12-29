@@ -323,7 +323,7 @@ extension _VideoPlayerLiveTvMethods on VideoPlayerScreenState {
     if (_shuttingDown || !_launchCurrent) return false;
     _live.streamGeneration++;
     final media = Media(streamUrl, headers: const {'Accept-Language': 'en'});
-    final playNow = play ?? automotivePlaybackAllowedNow();
+    final playNow = play ?? true;
     if (targetEpoch == null || player is! PlayerNative) {
       if (applyOptions) await _setLiveStreamOptions(player);
       if (_shuttingDown || !_launchCurrent) return false;

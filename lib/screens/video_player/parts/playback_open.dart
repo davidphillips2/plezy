@@ -497,10 +497,6 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
     }
 
     await _awaitDecodedFrame(currentPlayer);
-    // A vehicle that forbids playback also forbids stepping frames.
-    if (!automotivePlaybackAllowedNow()) {
-      return (output: await PlayerOutputFormat.read(currentPlayer), windowStart: null);
-    }
     final window = await _stepFramesForCadence(currentPlayer);
     final SteppedFrames? step = window == null
         ? null
@@ -657,12 +653,6 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
   Future<void> _resumeAfterFrameRateStartupGate({required Player currentPlayer, required String reason}) async {
     if (!mounted || player != currentPlayer) return;
     appLogger.d('Frame rate matching: resuming playback after $reason');
-    if (!automotivePlaybackAllowedNow()) {
-      // The vehicle outranks the startup gate: releasing the frame-rate gate is not permission to
-      // play.
-      _playbackIntentShouldPlay = false;
-      return;
-    }
     _playbackIntentShouldPlay = true;
     await _playWithPlaybackIntent(currentPlayer);
   }
@@ -909,12 +899,10 @@ extension _VideoPlayerOpenMethods on VideoPlayerScreenState {
       onOpening?.call();
       return player.open(
         media,
-        // The last word on the vehicle and the resume profile picker, taken here because this is
-        // the only place media actually starts: callers decide `play` before awaiting resolve,
-        // tuning and track work, and a car that starts driving in between has already spent its
-        // restriction pausing the outgoing item. `DD-3` allows video no exemption, and the gated
-        // resume paths start it once parked.
-        play: shouldPlay && automotivePlaybackAllowedNow() && !_playbackHeldForProfileSelection,
+        // The last word on the resume profile picker, taken here because this is
+        // the only place media actually starts: callers decide `play` before
+        // awaiting resolve, tuning and track work.
+        play: shouldPlay && !_playbackHeldForProfileSelection,
         externalSubtitles: externalSubtitles,
         timelineDuration: timing.timelineDuration,
         timelineOffset: timing.timelineOffset,

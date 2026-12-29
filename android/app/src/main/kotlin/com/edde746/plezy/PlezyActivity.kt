@@ -28,7 +28,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
 import com.edde746.mpv.MediaCodecQuery
-import com.edde746.plezy.car.CarRestrictionsMonitor
 import com.edde746.plezy.deeplink.DeepLinkPlugin
 import com.edde746.plezy.exoplayer.ExoPlayerPlugin
 import com.edde746.plezy.mpv.MpvAudioPlayerPlugin
@@ -110,14 +109,11 @@ class PlezyActivity : FlutterActivity() {
   private val DEVICE_ADJUSTMENT_CHANNEL = "com.plezy/device_adjustment"
   private val TEXT_INPUT_CHANNEL = "com.plezy/text_input"
   private val APP_EXIT_CHANNEL = "com.plezy/app_exit"
-  private val CAR_RESTRICTIONS_CHANNEL = "com.plezy/car_restrictions"
   private val ASSISTIVE_TECHNOLOGY_CHANNEL = "com.plezy/assistive_technology"
 
   // Created with the activity rather than in configureFlutterEngine, so a link
   // handled before the engine attaches still lands in the retained slot.
   private val deepLinkPlugin = DeepLinkPlugin()
-  private var carRestrictions: CarRestrictionsMonitor? = null
-  private var carRestrictionsChannel: MethodChannel? = null
   private var assistiveTechnology: AssistiveTechnologyMonitor? = null
   private var assistiveTechnologyChannel: MethodChannel? = null
   private var nativeTextInputFocused = false
@@ -627,9 +623,6 @@ class PlezyActivity : FlutterActivity() {
     systemBarsInsetsHost?.setOnApplyWindowInsetsListener(null)
     systemBarsInsetsHost = null
     cancelPendingSystemBarsHide()
-    carRestrictions?.release()
-    carRestrictions = null
-    carRestrictionsChannel = null
     assistiveTechnology?.release()
     assistiveTechnology = null
     assistiveTechnologyChannel = null
@@ -641,29 +634,6 @@ class PlezyActivity : FlutterActivity() {
 
   private fun handleDeepLinkIntent(intent: Intent?) {
     DeepLinkPlugin.linkFrom(intent)?.let(deepLinkPlugin::notifyLink)
-  }
-
-  // Connects the car UX-restriction monitor on first use, retrying while the platform signal is
-  // unavailable: a car service that was not ready during startup can still answer later, and on a
-  // phone every attempt fails cheaply on the FEATURE_AUTOMOTIVE check. The connect itself never
-  // blocks, so this is safe on the main thread; readiness arrives through the callback below.
-  private fun startCarRestrictionsIfNeeded() {
-    val existing = carRestrictions
-    if (existing?.supported == true) return
-    val monitor = existing ?: CarRestrictionsMonitor(applicationContext).also { carRestrictions = it }
-    monitor.start { restricted ->
-      runOnUiThread {
-        // `supported` rides along because it can go false again when the car service dies, and Dart
-        // must then fall back to lifecycle gating rather than read a stale verdict.
-        carRestrictionsChannel?.invokeMethod(
-          "onChanged",
-          mapOf(
-            "supported" to monitor.supported,
-            "requiresDistractionOptimization" to restricted
-          )
-        )
-      }
-    }
   }
 
   override fun getFlutterShellArgs(): FlutterShellArgs {
@@ -901,28 +871,6 @@ class PlezyActivity : FlutterActivity() {
             AndroidRuntimeDiagnostics.update(this, uiState = uiState)
             result.success(true)
           }
-        }
-        else -> result.notImplemented()
-      }
-    }
-
-    val carChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CAR_RESTRICTIONS_CHANNEL)
-    carRestrictionsChannel = carChannel
-    carChannel.setMethodCallHandler { call, result ->
-      when (call.method) {
-        "getState" -> {
-          startCarRestrictionsIfNeeded()
-          val monitor = carRestrictions
-          val supported = monitor?.supported == true
-          result.success(
-            mapOf(
-              "supported" to supported,
-              // Tells Dart the difference between "this device has no car service" and "the verdict
-              // is coming": only the latter is worth waiting for.
-              "pending" to (monitor?.pending == true),
-              "requiresDistractionOptimization" to (supported && monitor.requiresDistractionOptimization)
-            )
-          )
         }
         else -> result.notImplemented()
       }

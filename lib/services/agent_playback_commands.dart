@@ -17,7 +17,6 @@ import '../utils/live_tv_player_navigation.dart';
 import '../utils/video_player_navigation.dart';
 import '../watch_together/providers/watch_together_provider.dart';
 import 'agent_control_protocol.dart';
-import 'driver_distraction.dart';
 import 'music/music_playback_service.dart';
 import 'offline_watch_sync_service.dart';
 import 'playback_coordinator.dart';
@@ -194,10 +193,6 @@ class AgentPlaybackCommands {
       // Host VOD selection uses the normal navigation lease. Guests and
       // non-synchronized target kinds must stay on the group's own flow.
       observer.mark('blocked', blocker: 'watchTogetherActive');
-      return;
-    }
-    if (!automotivePlaybackAllowedNow()) {
-      observer.mark('blocked', blocker: 'automotiveRestricted');
       return;
     }
     if (_targetKind(arguments) == 'channel') {
